@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minecraft ESP Detector</title>
+  <style>
+    @import url('https://fonts.cdnfonts.com/css/minecraft-4');
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #000;
+      font-family: 'Minecraft', monospace;
+    }
+
+    #wrapper {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+
+    video {
+      transform: scaleX(-1);
+      width: 100%;
+      height: auto;
+      display: none;
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+      display: none;
+    }
+
+    .loading {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      color: #00ff90;
+      font-size: 1.5rem;
+      text-shadow: 0 0 15px #00ff90;
+    }
+
+    .controls {
+      position: fixed;
+      top: 20px;
+      left: 20px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .btn {
+      background: rgba(0, 0, 0, 0.6);
+      border: 2px solid #00ff90;
+      color: #00ff90;
+      font-family: 'Minecraft', monospace;
+      font-size: 16px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      text-shadow: 0 0 5px #00ff90;
+    }
+
+    .btn:hover {
+      background: rgba(0, 255, 144, 0.2);
+      transform: translateY(-2px);
+    }
+  </style>
+</head>
+<body>
+  <div id="wrapper">
+    <video id="video" autoplay muted playsinline></video>
+    <canvas id="canvas"></canvas>
+  </div>
+
+  <div class="controls">
+    <button id="openCam" class="btn">📷 Open Camera</button>
+    <button id="closeCam" class="btn">❌ Close Camera</button>
+  </div>
+
+  <div class="loading" id="loading">Loading Model...</div>
+
+  <!-- TensorFlow + COCO SSD -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.16.0/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd"></script>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    const loading = document.getElementById("loading");
+    const openCamBtn = document.getElementById("openCam");
+    const closeCamBtn = document.getElementById("closeCam");
+
+    let model, stream, running = false;
+
+    async function setupCamera() {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: 1280, height: 720 },
+        audio: false
+      });
+      video.srcObject = stream;
+      return new Promise(resolve => {
+        video.onloadedmetadata = () => resolve(video);
+      });
+    }
+
+    async function startDetection() {
+      loading.textContent = "Loading Model...";
+      model = await cocoSsd.load();
+      loading.style.display = "none";
+
+      video.style.display = "block";
+      canvas.style.display = "block";
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+
+      running = true;
+      detectFrame();
+    }
+
+    async function detectFrame() {
+      if (!running) return;
+
+      const predictions = await model.detect(video);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      predictions.forEach(pred => {
+        const [x, y, width, height] = pred.bbox;
+        const flippedX = canvas.width - (x + width / 2);
+        const labelY = y - 20;
+
+        let labelType = "Object";
+        let color = "#00aaff"; // Blue for objects
+
+        if (pred.class === "person") {
+          labelType = "Person";
+          color = "#00ff00"; // Green
+        } else if (["dog", "cat", "bird", "horse", "sheep", "cow"].includes(pred.class)) {
+          labelType = "Animal";
+          color = "#ff4040"; // Red
+        }
+
+        ctx.font = "bold 32px 'Minecraft'";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "black";
+        ctx.fillStyle = color;
+        ctx.strokeText(labelType, flippedX, labelY);
+        ctx.fillText(labelType, flippedX, labelY);
+      });
+
+      requestAnimationFrame(detectFrame);
+    }
+
+    async function openCamera() {
+      await setupCamera();
+      await video.play();
+      startDetection();
+    }
+
+    function closeCamera() {
+      running = false;
+      if (stream) {
+        stream.getTracks().forEach(track => track.stop());
+      }
+      video.style.display = "none";
+      canvas.style.display = "none";
+      loading.style.display = "block";
+      loading.textContent = "Camera Closed";
+    }
+
+    openCamBtn.addEventListener("click", openCamera);
+    closeCamBtn.addEventListener("click", closeCamera);
+  </script>
+</body>
+</html>
